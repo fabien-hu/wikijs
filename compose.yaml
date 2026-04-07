@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    shm_size: 128mb
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-wiki}
+      POSTGRES_USER: ${POSTGRES_USER:-wikijs}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wikijs_dev_password_change_me}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql
+
+  wiki:
+    image: ghcr.io/requarks/wiki:2
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_TYPE: postgres
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-wikijs}
+      DB_PASS: ${POSTGRES_PASSWORD:-wikijs_dev_password_change_me}
+      DB_NAME: ${POSTGRES_DB:-wiki}
+    ports:
+      - "${WIKIJS_HTTP_PORT:-8080}:3000"
+
+  fixtures:
+    image: node:24-alpine
+    profiles:
+      - fixtures
+    restart: "no"
+    depends_on:
+      wiki:
+        condition: service_started
+    working_dir: /fixtures
+    environment:
+      WIKIJS_GRAPHQL_URL: http://wiki:3000/graphql
+      WIKIJS_API_TOKEN: ${WIKIJS_API_TOKEN:-}
+      WIKIJS_FIXTURE_FILE: /fixtures/pages.json
+      WIKIJS_LOCALE: ${WIKIJS_LOCALE:-en}
+    volumes:
+      - ./fixtures:/fixtures:ro
+    command: ["node", "seed-pages.mjs"]
+
+volumes:
+  db-data:
